@@ -7,6 +7,8 @@ from passage_notes import split_engagements, make_anchors
 ROOT=Path(__file__).resolve().parent
 SOURCE=ROOT/'source';DIST=ROOT/'dist'
 
+SIGNATURE_OFFSETS=json.loads((SOURCE/'usenet-review/signature-offsets.json').read_text())
+
 class BaseParser(HTMLParser):
     def __init__(self):
         super().__init__();self.intext=False;self.depth=0;self.block=None;self.buf=[];self.blocks=[]
@@ -92,16 +94,18 @@ def main():
                 category=r['category'],inheritedOnly=all(m['location']=='inherited_quote' for m in segment['matches']),
                 excerptStart=segment['start'],excerptEnd=segment['end'],excerptNumber=i+1,
                 notes=sorted({m['paragraph'] for m in segment['matches'] if m['kind']=='note'})))
-        # Context files retain each complete body; note bodies are fetched only when opened.
-        matches=[dict(start=m['start'],end=m['end'],paragraph=parent_para(m),unit=m['unit'],location=m['location']) for m in ms]
-        payload=dict(id=r['id'],body=r['body'],matches=matches,headers=r['headers'],category=r['category'])
+        # Keep offsets relative to the archival body. Only trim the displayed suffix.
+        body=r['body'][:SIGNATURE_OFFSETS.get(r['id'])]
+        visible=[m for m in ms if m['end']<=len(body)]
+        matches=[dict(start=m['start'],end=m['end'],paragraph=parent_para(m),unit=m['unit'],location=m['location']) for m in visible]
+        payload=dict(id=r['id'],body=body,matches=matches,headers=r['headers'],category=r['category'])
         (postsdir/(r['id']+'.json')).write_text(json.dumps(payload,ensure_ascii=False),encoding='utf8')
         header='\n'.join(k+': '+v for k,v in r['headers'].items() if v)
         bodyparts=[];cursor=0
-        for m in ms:
-            bodyparts.append(html_escape(r['body'][cursor:m['start']]))
-            bodyparts.append(f'<mark title="{html_escape(m["unit"])}">'+html_escape(r['body'][m['start']:m['end']])+'</mark>');cursor=m['end']
-        bodyparts.append(html_escape(r['body'][cursor:]))
+        for m in visible:
+            bodyparts.append(html_escape(body[cursor:m['start']]))
+            bodyparts.append(f'<mark title="{html_escape(m["unit"])}">'+html_escape(body[m['start']:m['end']])+'</mark>');cursor=m['end']
+        bodyparts.append(html_escape(body[cursor:]))
         links=' · '.join(f'<a href="../../index.html#p{n}/{sid}">§{n}</a>' for n in targets)
         original_link=''
         if archive_root:
