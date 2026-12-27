@@ -11,8 +11,8 @@ let active = null;
 let currentSection = 'all';
 let filter = 'reception';
 function included(response) {
-  const source=sourceFor(response.source),usenet=source.type==='Usenet',fourchan=source.type==='4chan',repost=source.category==='extended_reproduction';
-  return filter==='all'||(filter==='reception'&&!repost)||(filter==='usenet'&&usenet&&!repost)||(filter==='4chan'&&fourchan)||(filter==='reposts'&&repost)||(filter==='published'&&!usenet&&!fourchan);
+  const source=sourceFor(response.source),usenet=source.type==='Usenet',fourchan=source.type==='4chan',ourhero=source.type==='OURHERO',repost=source.category==='extended_reproduction';
+  return filter==='all'||(filter==='reception'&&!repost)||(filter==='usenet'&&usenet&&!repost)||(filter==='4chan'&&fourchan)||(filter==='ourhero'&&ourhero)||(filter==='reposts'&&repost)||(filter==='published'&&!usenet&&!fourchan&&!ourhero);
 }
 const responsesFor = (number,anchorId) => {
   const ids=anchorId?paragraphMap.get(number)?.anchors.find(a=>a.id===anchorId)?.annotationIds:null;
@@ -45,6 +45,7 @@ function closeNote() {
   if(!active)return;active.note.hidden=true;active.phrase.setAttribute('aria-expanded','false');observer.disconnect();active=null;
 }
 function passageURL(source,response) {
+  if(source.type==='OURHERO')return source.url+'#'+response.id;
   if(source.type==='Usenet'||source.type==='4chan')return source.url;
   if(response.passageScan)return response.passageScan;
   return `${source.url}#:~:text=${encodeURIComponent(response.excerpt).replaceAll('-','%2D')}`;
@@ -65,6 +66,10 @@ function renderNote() {
   const heading = isUsenet && source.name.includes('@') ? 'Usenet post' : source.name;
   const kind=isUsenet?(response.engagementParts?'Response to the quoted passage':response.category==='extended_reproduction'?'Extended reproduction':response.inheritedOnly?'Contains an inherited quotation':'Contains a manifesto quotation'):response.kind==='Quotation'?'Quotes the manifesto':response.kind;
   note.querySelector('.note-content').innerHTML=`<header class="source"><strong>${escapeHTML(heading)}</strong><span><cite>${escapeHTML(source.outlet)}</cite> · ${escapeHTML(source.date)}</span></header>${isUsenet?`<p class="quote-relation">${escapeHTML(kind)}${response.notes?.length?' · includes original note '+response.notes.join(', '):''}</p>`:''}<blockquote class="${isUsenet?'post-quotation':''}" ${isUsenet?'aria-busy="true"':''}>${isUsenet?'Loading the original post…':escapeHTML(response.excerpt)}</blockquote><a href="${escapeHTML(passageURL(source,response))}" target="_blank" rel="noopener">${response.passageScan?'Open the magazine page':'Read the complete source in context'} ↗</a><details><summary>Source details</summary><p><b>${escapeHTML(response.title)}</b><br><i>${escapeHTML(source.title)}</i></p><p>${escapeHTML(kind)} · ${escapeHTML(response.locator)}</p>${isUsenet?`<p>Posted as ${escapeHTML(source.address)}<br>Original date: ${escapeHTML(source.rawDate)}<br>Crossposted groups: ${escapeHTML(source.newsgroups)}</p>`:''}<p>${escapeHTML(source.provenance)}</p><p>Linked to ${response.paras.map(n=>'§'+n).join(', ')}.</p><a href="${escapeHTML(source.url)}" target="_blank" rel="noopener">Open the full source ↗</a>${source.image?`<a href="${escapeHTML(source.image)}" target="_blank" rel="noopener"><img src="${escapeHTML(source.image)}" alt="Magazine page from Fixed Ideas and Letter Bombs" loading="lazy"></a>`:''}</details>`;
+  if(source.type==='OURHERO'){
+    const part=OURHERO.parts.find(p=>p.number===response.part);
+    note.querySelector('.note-content').innerHTML=`<header class="source"><strong>OURHERO</strong><span><cite>Usenet · Part ${escapeHTML(part.label)}</cite> · ${escapeHTML(source.date)}</span></header><p class="quote-relation">${escapeHTML(response.kind)} · ${escapeHTML(response.locator)}</p><blockquote class="post-quotation">${escapeHTML(response.excerpt)}</blockquote>${response.closed?'':'<p class="quote-relation">Closing bracket absent in the archive; boundary resolved against the reading text.</p>'}<a href="${escapeHTML(passageURL(source,response))}" target="_blank" rel="noopener">Read the annotation in source context ↗</a><details><summary>Source details</summary><p>${escapeHTML(source.provenance)}</p><p>Message-ID: ${escapeHTML(part.messageId)}<br>Archived in: ${escapeHTML(part.archive)}</p><p>Crossposted groups: ${escapeHTML(OURHERO.newsgroups.join(', '))}</p><p>Linked to §${response.paras[0]}.</p><a href="${escapeHTML(source.url)}" target="_blank" rel="noopener">Open the complete annotation index ↗</a></details>`;
+  }
   if(source.type==='4chan'){
     note.querySelector('.note-content').innerHTML=`<header class="source"><strong>${escapeHTML(source.name)}</strong><span><cite>${escapeHTML(source.outlet)}</cite> · ${escapeHTML(source.date)}</span></header><p class="quote-relation">${escapeHTML(response.kind)}</p><div class="post-quotation">${response.quoteExcerpt?`<p class="quote-relation">Quoted in the linked post${response.quotePostIds.length?' · '+response.quotePostIds.map(escapeHTML).join(', '):''}</p><blockquote>${escapeHTML(response.quoteExcerpt)}</blockquote><p class="quote-relation">Response · post ${escapeHTML(response.postId)}</p>`:''}<blockquote>${escapeHTML(response.excerpt)}</blockquote></div><p class="quote-relation">${escapeHTML(response.locator)}</p><a href="${escapeHTML(source.url)}" target="_blank" rel="noopener">Read the complete post and parent context ↗</a><details><summary>Source details</summary><p>${escapeHTML(source.provenance)}</p><p>Linked to ${response.paras.map(n=>'§'+n).join(', ')}.</p><a href="${escapeHTML(source.archiveUrl)}" target="_blank" rel="noopener">Open the archived thread ↗</a></details>`;
   }
@@ -102,7 +107,7 @@ document.addEventListener('keydown',event=>{if(event.key===' '&&event.target.mat
 const sectionPicker=document.querySelector('#section-picker');sectionPicker.innerHTML=sections.map(s=>`<option value="${s.start}">${escapeHTML(s.title)} · §§${s.start}–${s.end}</option>`).join('')+'<option value="all">Complete text · §§1–232</option>';sectionPicker.value=currentSection;
 sectionPicker.insertAdjacentHTML('beforeend','<option value="other">Other writings and passage references</option>');
 sectionPicker.addEventListener('change',()=>{currentSection=sectionPicker.value;if(currentSection==='all'){clearSelection();window.scrollTo(0,0);}else if(currentSection==='other'){document.getElementById('other-writings').hidden=false;document.getElementById('other-writings').scrollIntoView({block:'start'});}else{document.getElementById('p'+currentSection)?.scrollIntoView({block:'start'});}});
-document.querySelector('#source-filter').addEventListener('change',event=>{const n=active?Number(active.section.id.slice(1)):null,anchor=active?.anchorId;filter=event.target.value;renderText();document.getElementById('other-writings').hidden=!['all','4chan','reception'].includes(filter);if(n)openNote(document.getElementById('p'+n),null,anchor);});
+document.querySelector('#source-filter').addEventListener('change',event=>{const n=active?Number(active.section.id.slice(1)):null,anchor=active?.anchorId;filter=event.target.value;document.getElementById('ourhero-context').hidden=filter!=='ourhero';renderText();document.getElementById('other-writings').hidden=!['all','4chan','reception'].includes(filter);if(n)openNote(document.getElementById('p'+n),null,anchor);});
 document.querySelector('#base-link').href=baseUrl;
 document.querySelector('#footnotes').innerHTML=Object.entries(footnotes).map(([n,note])=>`<p id="fn${n}"><b>${n}.</b> ${escapeHTML(note)}</p>`).join('');
 function restoreSelection(){
